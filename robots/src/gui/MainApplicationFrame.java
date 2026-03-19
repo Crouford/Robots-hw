@@ -1,22 +1,19 @@
 package gui;
 
 import java.awt.Dimension;
-import java.awt.Frame;
-import java.awt.Rectangle;
 import java.awt.Toolkit;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.beans.PropertyVetoException;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.Properties;
 
 import javax.swing.JDesktopPane;
-import javax.swing.JFrame;
 import javax.swing.JInternalFrame;
+import javax.swing.JFrame;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
@@ -29,25 +26,24 @@ import log.Logger;
 
 public class MainApplicationFrame extends JFrame
 {
-    private static final String CONFIG_FILE_NAME = ".robots_program.properties";
+    private static final String CONFIG_FILE_NAME =
+            System.getProperty("user.home") + "/.robots_program.properties";
 
     private final JDesktopPane desktopPane = new JDesktopPane();
-    private final Path configPath = Paths.get(System.getProperty("user.home"), CONFIG_FILE_NAME);
 
-    private LogWindow logWindow;
-    private GameWindow gameWindow;
+    private final RobotModel robotModel;
+    private final LogWindow logWindow;
+    private final GameWindow gameWindow;
+    private final RobotCoordinatesWindow coordinatesWindow;
 
-    static {
-        UIManager.put("OptionPane.yesButtonText", "Да");
-        UIManager.put("OptionPane.noButtonText", "Нет");
-        UIManager.put("OptionPane.cancelButtonText", "Отмена");
-    }
+    public MainApplicationFrame()
+    {
+        robotModel = new RobotModel();
 
-    public MainApplicationFrame() {
         int inset = 50;
         Dimension screenSize = Toolkit.getDefaultToolkit().getScreenSize();
         setBounds(inset, inset,
-                screenSize.width  - inset * 2,
+                screenSize.width - inset * 2,
                 screenSize.height - inset * 2);
 
         setContentPane(desktopPane);
@@ -55,17 +51,25 @@ public class MainApplicationFrame extends JFrame
         logWindow = createLogWindow();
         addWindow(logWindow);
 
-        gameWindow = new GameWindow();
+        gameWindow = new GameWindow(robotModel);
         gameWindow.setSize(400, 400);
+        gameWindow.setLocation(10, 10);
         addWindow(gameWindow);
 
-        restoreWindowsGeometry();
+        coordinatesWindow = new RobotCoordinatesWindow(robotModel);
+        coordinatesWindow.setSize(250, 120);
+        coordinatesWindow.setLocation(420, 10);
+        addWindow(coordinatesWindow);
+
+        restoreWindowState();
 
         setJMenuBar(generateMenuBar());
         setDefaultCloseOperation(DO_NOTHING_ON_CLOSE);
-        addWindowListener(new java.awt.event.WindowAdapter() {
+        addWindowListener(new WindowAdapter()
+        {
             @Override
-            public void windowClosing(java.awt.event.WindowEvent windowEvent) {
+            public void windowClosing(WindowEvent e)
+            {
                 exitApplication();
             }
         });
@@ -74,10 +78,8 @@ public class MainApplicationFrame extends JFrame
     protected LogWindow createLogWindow()
     {
         LogWindow logWindow = new LogWindow(Logger.getDefaultLogSource());
-        logWindow.setLocation(10, 10);
-        logWindow.setSize(300, 800);
-        setMinimumSize(logWindow.getSize());
-        logWindow.pack();
+        logWindow.setLocation(10, 420);
+        logWindow.setSize(300, 200);
         Logger.debug("Протокол работает");
         return logWindow;
     }
@@ -94,48 +96,38 @@ public class MainApplicationFrame extends JFrame
 
         JMenu fileMenu = new JMenu("Файл");
         fileMenu.setMnemonic(KeyEvent.VK_F);
+        fileMenu.getAccessibleContext().setAccessibleDescription("Команды работы с приложением");
 
-        JMenuItem exitMenuItem = new JMenuItem("Выход", KeyEvent.VK_X);
-        exitMenuItem.addActionListener((event) -> {
-            exitApplication();
-        });
-        fileMenu.add(exitMenuItem);
+        JMenuItem exitItem = new JMenuItem("Выход", KeyEvent.VK_X);
+        exitItem.addActionListener((event) -> exitApplication());
+        fileMenu.add(exitItem);
 
         JMenu lookAndFeelMenu = new JMenu("Режим отображения");
         lookAndFeelMenu.setMnemonic(KeyEvent.VK_V);
         lookAndFeelMenu.getAccessibleContext().setAccessibleDescription(
                 "Управление режимом отображения приложения");
 
-        {
-            JMenuItem systemLookAndFeel = new JMenuItem("Системная схема", KeyEvent.VK_S);
-            systemLookAndFeel.addActionListener((event) -> {
-                setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
-                this.invalidate();
-            });
-            lookAndFeelMenu.add(systemLookAndFeel);
-        }
+        JMenuItem systemLookAndFeel = new JMenuItem("Системная схема", KeyEvent.VK_S);
+        systemLookAndFeel.addActionListener((event) -> {
+            setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
+            invalidate();
+        });
+        lookAndFeelMenu.add(systemLookAndFeel);
 
-        {
-            JMenuItem crossplatformLookAndFeel = new JMenuItem("Универсальная схема", KeyEvent.VK_S);
-            crossplatformLookAndFeel.addActionListener((event) -> {
-                setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
-                this.invalidate();
-            });
-            lookAndFeelMenu.add(crossplatformLookAndFeel);
-        }
+        JMenuItem crossPlatformLookAndFeel = new JMenuItem("Универсальная схема", KeyEvent.VK_U);
+        crossPlatformLookAndFeel.addActionListener((event) -> {
+            setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+            invalidate();
+        });
+        lookAndFeelMenu.add(crossPlatformLookAndFeel);
 
         JMenu testMenu = new JMenu("Тесты");
         testMenu.setMnemonic(KeyEvent.VK_T);
-        testMenu.getAccessibleContext().setAccessibleDescription(
-                "Тестовые команды");
+        testMenu.getAccessibleContext().setAccessibleDescription("Тестовые команды");
 
-        {
-            JMenuItem addLogMessageItem = new JMenuItem("Сообщение в лог", KeyEvent.VK_S);
-            addLogMessageItem.addActionListener((event) -> {
-                Logger.debug("Новая строка");
-            });
-            testMenu.add(addLogMessageItem);
-        }
+        JMenuItem addLogMessageItem = new JMenuItem("Сообщение в лог", KeyEvent.VK_S);
+        addLogMessageItem.addActionListener((event) -> Logger.debug("Новая строка"));
+        testMenu.add(addLogMessageItem);
 
         menuBar.add(fileMenu);
         menuBar.add(lookAndFeelMenu);
@@ -144,124 +136,100 @@ public class MainApplicationFrame extends JFrame
         return menuBar;
     }
 
-    private void exitApplication() {
+    private void exitApplication()
+    {
         int result = JOptionPane.showConfirmDialog(
                 this,
                 "Вы действительно хотите выйти из приложения?",
                 "Подтверждение выхода",
-                JOptionPane.YES_NO_OPTION
-        );
+                JOptionPane.YES_NO_OPTION,
+                JOptionPane.QUESTION_MESSAGE);
 
-        if (result == JOptionPane.YES_OPTION) {
-            saveWindowsGeometry();
+        if (result == JOptionPane.YES_OPTION)
+        {
+            saveWindowState();
             System.exit(0);
         }
     }
 
-    private void saveWindowsGeometry() {
+    private void saveWindowState()
+    {
         Properties properties = new Properties();
 
-        saveFrameState(properties, "main", this);
+        properties.setProperty("main.x", Integer.toString(getX()));
+        properties.setProperty("main.y", Integer.toString(getY()));
+        properties.setProperty("main.width", Integer.toString(getWidth()));
+        properties.setProperty("main.height", Integer.toString(getHeight()));
+        properties.setProperty("main.state", Integer.toString(getExtendedState()));
+
         saveInternalFrameState(properties, "log", logWindow);
         saveInternalFrameState(properties, "game", gameWindow);
+        saveInternalFrameState(properties, "coords", coordinatesWindow);
 
-        try (OutputStream outputStream = Files.newOutputStream(configPath)) {
-            properties.store(outputStream, "Robots program window state");
-        } catch (IOException e) {
+        try (FileOutputStream outputStream = new FileOutputStream(CONFIG_FILE_NAME))
+        {
+            properties.store(outputStream, "Robot application window settings");
+        }
+        catch (IOException e)
+        {
             Logger.error("Не удалось сохранить состояние окон: " + e.getMessage());
         }
     }
 
-    private void restoreWindowsGeometry() {
-        if (!Files.exists(configPath)) {
-            return;
-        }
-
-        Properties properties = new Properties();
-        try (InputStream inputStream = Files.newInputStream(configPath)) {
-            properties.load(inputStream);
-
-            restoreFrameState(properties, "main", this);
-            restoreInternalFrameState(properties, "log", logWindow);
-            restoreInternalFrameState(properties, "game", gameWindow);
-        } catch (IOException e) {
-            Logger.error("Не удалось восстановить состояние окон: " + e.getMessage());
-        }
-    }
-
-    private void saveFrameState(Properties properties, String prefix, JFrame frame) {
-        Rectangle bounds = frame.getBounds();
-        properties.setProperty(prefix + ".x", Integer.toString(bounds.x));
-        properties.setProperty(prefix + ".y", Integer.toString(bounds.y));
-        properties.setProperty(prefix + ".width", Integer.toString(bounds.width));
-        properties.setProperty(prefix + ".height", Integer.toString(bounds.height));
-        properties.setProperty(prefix + ".extendedState", Integer.toString(frame.getExtendedState()));
-    }
-
-    private void restoreFrameState(Properties properties, String prefix, JFrame frame) {
-        Rectangle bounds = readBounds(properties, prefix);
-        if (bounds != null) {
-            frame.setBounds(bounds);
-        }
-        frame.setExtendedState(readInt(properties, prefix + ".extendedState", Frame.NORMAL));
-    }
-
-    private void saveInternalFrameState(Properties properties, String prefix, JInternalFrame frame) {
-        Rectangle bounds = frame.getBounds();
-        properties.setProperty(prefix + ".x", Integer.toString(bounds.x));
-        properties.setProperty(prefix + ".y", Integer.toString(bounds.y));
-        properties.setProperty(prefix + ".width", Integer.toString(bounds.width));
-        properties.setProperty(prefix + ".height", Integer.toString(bounds.height));
+    private void saveInternalFrameState(Properties properties, String prefix, JInternalFrame frame)
+    {
+        properties.setProperty(prefix + ".x", Integer.toString(frame.getX()));
+        properties.setProperty(prefix + ".y", Integer.toString(frame.getY()));
+        properties.setProperty(prefix + ".width", Integer.toString(frame.getWidth()));
+        properties.setProperty(prefix + ".height", Integer.toString(frame.getHeight()));
         properties.setProperty(prefix + ".icon", Boolean.toString(frame.isIcon()));
         properties.setProperty(prefix + ".maximum", Boolean.toString(frame.isMaximum()));
     }
 
-    private void restoreInternalFrameState(Properties properties, String prefix, JInternalFrame frame) {
-        Rectangle bounds = readBounds(properties, prefix);
-        if (bounds != null) {
-            frame.setBounds(bounds);
-        }
+    private void restoreWindowState()
+    {
+        Properties properties = new Properties();
 
-        try {
-            frame.setMaximum(Boolean.parseBoolean(properties.getProperty(prefix + ".maximum", "false")));
-            frame.setIcon(Boolean.parseBoolean(properties.getProperty(prefix + ".icon", "false")));
-        } catch (PropertyVetoException e) {
-            Logger.error("Не удалось восстановить состояние окна '" + frame.getTitle() + "': " + e.getMessage());
-        }
-    }
+        try (FileInputStream inputStream = new FileInputStream(CONFIG_FILE_NAME))
+        {
+            properties.load(inputStream);
 
-    private Rectangle readBounds(Properties properties, String prefix) {
-        try {
-            String x = properties.getProperty(prefix + ".x");
-            String y = properties.getProperty(prefix + ".y");
-            String width = properties.getProperty(prefix + ".width");
-            String height = properties.getProperty(prefix + ".height");
-
-            if (x == null || y == null || width == null || height == null) {
-                return null;
-            }
-
-            return new Rectangle(
-                    Integer.parseInt(x),
-                    Integer.parseInt(y),
-                    Integer.parseInt(width),
-                    Integer.parseInt(height)
+            setBounds(
+                    Integer.parseInt(properties.getProperty("main.x", Integer.toString(getX()))),
+                    Integer.parseInt(properties.getProperty("main.y", Integer.toString(getY()))),
+                    Integer.parseInt(properties.getProperty("main.width", Integer.toString(getWidth()))),
+                    Integer.parseInt(properties.getProperty("main.height", Integer.toString(getHeight())))
             );
-        } catch (NumberFormatException e) {
-            Logger.error("Некорректные координаты окна в конфигурации: " + prefix);
-            return null;
+            setExtendedState(Integer.parseInt(
+                    properties.getProperty("main.state", Integer.toString(JFrame.NORMAL))));
+
+            restoreInternalFrameState(properties, "log", logWindow);
+            restoreInternalFrameState(properties, "game", gameWindow);
+            restoreInternalFrameState(properties, "coords", coordinatesWindow);
+        }
+        catch (IOException | NumberFormatException e)
+        {
+            Logger.debug("Файл конфигурации не найден или поврежден, используются настройки по умолчанию");
         }
     }
 
-    private int readInt(Properties properties, String key, int defaultValue) {
-        String value = properties.getProperty(key);
-        if (value == null) {
-            return defaultValue;
+    private void restoreInternalFrameState(Properties properties, String prefix, JInternalFrame frame)
+    {
+        frame.setBounds(
+                Integer.parseInt(properties.getProperty(prefix + ".x", Integer.toString(frame.getX()))),
+                Integer.parseInt(properties.getProperty(prefix + ".y", Integer.toString(frame.getY()))),
+                Integer.parseInt(properties.getProperty(prefix + ".width", Integer.toString(frame.getWidth()))),
+                Integer.parseInt(properties.getProperty(prefix + ".height", Integer.toString(frame.getHeight())))
+        );
+
+        try
+        {
+            frame.setIcon(Boolean.parseBoolean(properties.getProperty(prefix + ".icon", "false")));
+            frame.setMaximum(Boolean.parseBoolean(properties.getProperty(prefix + ".maximum", "false")));
         }
-        try {
-            return Integer.parseInt(value);
-        } catch (NumberFormatException e) {
-            return defaultValue;
+        catch (PropertyVetoException e)
+        {
+            Logger.error("Не удалось восстановить состояние окна " + frame.getTitle());
         }
     }
 
@@ -272,10 +240,12 @@ public class MainApplicationFrame extends JFrame
             UIManager.setLookAndFeel(className);
             SwingUtilities.updateComponentTreeUI(this);
         }
-        catch (ClassNotFoundException | InstantiationException
-               | IllegalAccessException | UnsupportedLookAndFeelException e)
+        catch (ClassNotFoundException |
+               InstantiationException |
+               IllegalAccessException |
+               UnsupportedLookAndFeelException e)
         {
-            // just ignore
+            Logger.error("Не удалось изменить стиль приложения: " + e.getMessage());
         }
     }
 }
